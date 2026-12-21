@@ -1,0 +1,61 @@
+services:
+
+  proxy:
+    image: traefik:3.6
+    ports:
+      - "80:80"
+      - "8090:8080"
+    command:
+      - --providers.docker
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.http.address=:80
+      - --accesslog
+      - --log
+      - --log.level=DEBUG
+      - --api
+      - --api.insecure=true
+
+  db:
+    ports:
+      - "1433:1433"
+
+  backend:
+    ports:
+      - "8000:8000"
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    command:
+      - fastapi
+      - dev
+      - --host
+      - "0.0.0.0"
+    develop:
+      watch:
+        - path: ./api
+          action: sync
+          target: /app/api
+          ignore:
+            - .venv
+        - path: ./api/pyproject.toml
+          action: rebuild
+        - path: ./web
+          action: rebuild
+          ignore:
+            - ./web/node_modules
+            - ./web/dist
+            - ./web/blob-report
+            - ./web/test-results
+    volumes:
+      - ./api/htmlcov:/app/api/htmlcov
+    environment:
+      FASTAPI_ENV: "development"
+      SMTP_HOST: "mailcatcher"
+      SMTP_PORT: "1025"
+      SMTP_TLS: "false"
+
+  mailcatcher:
+    image: schickling/mailcatcher
+    ports:
+      - "1080:1080"
+      - "1025:1025"

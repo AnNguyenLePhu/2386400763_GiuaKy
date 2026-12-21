@@ -1,0 +1,16 @@
+{
+  "name": "fastapi-full-stack-template",
+  "private": true,
+  "workspaces": [
+    "web",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run --filter web dev",
+    "lint": "bun run --filter web lint",
+    "test": "bun run --filter web test",
+    "test:ui": "bun run --filter web test:ui",
+    "email:dev": "bun run --filter emails dev",
+    "email:export": "bun run --filter emails export"
+  }
+}

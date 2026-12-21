@@ -1,0 +1,10 @@
+.git
+**/__pycache__
+**/.venv
+api/htmlcov
+web/blob-report
+web/dist
+web/node_modules
+web/playwright-report
+web/test-results
+node_modules

@@ -1,0 +1,76 @@
+services:
+
+  proxy:
+    image: traefik:3.6
+    volumes:
+      # Add Docker as a mounted volume, so that Traefik can read the labels of other services
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command:
+      - --providers.docker
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.http.address=:80
+      - --accesslog
+      - --log
+
+  # Microsoft SQL Server (thay cho PostgreSQL cua template goc)
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      retries: 10
+      start_period: 40s
+      timeout: 10s
+    volumes:
+      - app-db-data:/var/opt/mssql
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_PID=Express
+      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:?Variable not set}
+
+  # Tao database ToeicExam neu chua co (chay mot lan)
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c", "/opt/mssql-tools18/bin/sqlcmd -S db -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"IF DB_ID('ToeicExam') IS NULL CREATE DATABASE ToeicExam\""]
+    environment:
+      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:?Variable not set}
+
+  backend:
+    image: backend:latest
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      PROJECT_NAME: ${PROJECT_NAME:?Variable not set}
+      STUDENT_ID: ${STUDENT_ID:?Variable not set}
+      SECRET_KEY: ${SECRET_KEY:?Variable not set}
+      FIRST_SUPERUSER: ${FIRST_SUPERUSER:?Variable not set}
+      FIRST_SUPERUSER_PASSWORD: ${FIRST_SUPERUSER_PASSWORD:?Variable not set}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAILS_FROM_EMAIL: ${EMAILS_FROM_EMAIL}
+      # Mat khau co ky tu dac biet phai duoc URL-encode (vd @ -> %40)
+      DATABASE_URL: mssql+pyodbc://sa:${MSSQL_SA_PASSWORD_URLENC:?Variable not set}@db:1433/ToeicExam?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes
+      SENTRY_DSN: ${SENTRY_DSN:-}
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/utils/health-check/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.backend.loadbalancer.server.port=8000
+      - traefik.http.routers.backend-http.rule=Host(`${DOMAIN:-localhost}`)
+      - traefik.http.routers.backend-http.entrypoints=http
+
+volumes:
+  app-db-data:
